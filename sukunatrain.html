@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Neon Void: Sukuna Balanced</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #050005; font-family: 'Segoe UI', sans-serif; color: white; user-select: none; touch-action: none; }
+        canvas { display: block; }
+        #ui { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        #stats { padding: 20px; pointer-events: auto; }
+        #score-box { font-size: 28px; font-weight: bold; color: #ff0055; text-shadow: 0 0 20px #ff0055; }
+        .overlay { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; background: rgba(10, 0, 0, 0.95); padding: 40px; border: 2px solid #ff0055; border-radius: 20px; pointer-events: auto; width: 80%; max-width: 400px; }
+        .btn { display: inline-block; margin-top: 20px; padding: 20px; background: transparent; border: 2px solid #ff0055; color: #ff0055; cursor: pointer; font-weight: bold; text-transform: uppercase; border-radius: 10px; width: 100%; font-size: 18px; transition: 0.3s; }
+        .btn:hover { background: #ff0055; color: white; }
+        #mobile-controls { position: absolute; bottom: 40px; left: 0; width: 100%; height: 160px; display: none; pointer-events: none; }
+        #joystick-zone { position: absolute; bottom: 10px; left: 30px; width: 120px; height: 120px; background: rgba(255,0,85,0.1); border-radius: 50%; border: 2px solid #ff0055; pointer-events: auto; }
+        #joystick-knob { position: absolute; top: 50%; left: 50%; width: 50px; height: 50px; background: #ff0055; border-radius: 50%; transform: translate(-50%, -50%); }
+        #dash-btn { position: absolute; right: 30px; bottom: 30px; width: 90px; height: 90px; border-radius: 50%; border: 3px solid #ff0055; color: #ff0055; background: rgba(255,0,85,0.2); font-weight: bold; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
+    </style>
+</head>
+<body>
+    <canvas id="game"></canvas>
+    <div id="ui">
+        <div id="stats"><div id="score-box">SURVIVAL: 0s</div></div>
+    </div>
+    
+    <div id="start-screen" class="overlay">
+        <h1 style="color:#ff0055; letter-spacing: 5px;">MALEVOLENT SHRINE</h1>
+        <p style="color:#ccc;">Fuga Nerfed - Can you win now?</p>
+        <button class="btn" onclick="startGame(false)">ENTER (PC)</button>
+        <button class="btn" onclick="startGame(true)">ENTER (MOBILE)</button>
+    </div>
+
+    <div id="mobile-controls">
+        <div id="joystick-zone"><div id="joystick-knob"></div></div>
+        <div id="dash-btn">DASH</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('game');
+        const ctx = canvas.getContext('2d');
+        let width, height, player, score = 0, items = [], stars = [], frame = 0;
+        let isRunning = false, isMobile = false, dashCooldown = 0;
+        let joyPos = {x:0, y:0}, keys = {}, slashes = [], fuga = null;
+        let arena = { x: 0, y: 0, w: 0, h: 0 };
+
+        function resize() { 
+            width = canvas.width = window.innerWidth; 
+            height = canvas.height = window.innerHeight;
+            arena.w = Math.min(width * 0.9, 600);
+            arena.h = Math.min(height * 0.7, 600);
+            arena.x = width/2 - arena.w/2;
+            arena.y = height/2 - arena.h/2;
+        }
+        window.onresize = resize; resize();
+
+        function startGame(mobile) {
+            isMobile = mobile;
+            document.getElementById('start-screen').style.display = 'none';
+            if(isMobile) document.getElementById('mobile-controls').style.display = 'block';
+            player = { x: width/2, y: height/2, vx: 0, vy: 0, shield: true };
+            stars = Array(50).fill().map(()=>({x:Math.random()*width, y:Math.random()*height, s:Math.random()*2}));
+            isRunning = true; loop();
+        }
+
+        window.onkeydown = (e) => { keys[e.code] = true; if(e.code === 'KeyE' || e.code === 'Space') triggerDash(); };
+        window.onkeyup = (e) => keys[e.code] = false;
+
+        const joyZone = document.getElementById('joystick-zone');
+        const knob = document.getElementById('joystick-knob');
+        joyZone.ontouchmove = (e) => {
+            const t = e.touches[0]; const r = joyZone.getBoundingClientRect();
+            let dx = t.clientX - (r.left + r.width/2), dy = t.clientY - (r.top + r.height/2);
+            const d = Math.min(50, Math.hypot(dx, dy)); const ang = Math.atan2(dy, dx);
+            joyPos.x = (Math.cos(ang) * d) / 50; joyPos.y = (Math.sin(ang) * d) / 50;
+            knob.style.transform = `translate(calc(-50% + ${joyPos.x*35}px), calc(-50% + ${joyPos.y*35}px))`;
+        };
+        joyZone.ontouchend = () => { joyPos = {x:0, y:0}; knob.style.transform = 'translate(-50%, -50%)'; };
+        document.getElementById('dash-btn').ontouchstart = (e) => { e.preventDefault(); triggerDash(); };
+
+        function triggerDash() {
+            if(dashCooldown > 0) return;
+            const a = Math.atan2(player.vy, player.vx) || -Math.PI/2;
+            player.vx += Math.cos(a)*42; player.vy += Math.sin(a)*42;
+            dashCooldown = 50;
+        }
+
+        function loop() {
+            if(!isRunning) { alert("Dismantled! Final Score: " + score); location.reload(); return; }
+            
+            ctx.fillStyle = '#050000'; ctx.fillRect(0,0,width,height);
+            score = Math.floor(frame / 60);
+            document.getElementById('score-box').innerText = `SURVIVAL: ${score}s`;
+            if(dashCooldown > 0) dashCooldown--;
+
+            // Draw Arena
+            ctx.strokeStyle = '#ff0055'; ctx.lineWidth = 4;
+            ctx.strokeRect(arena.x, arena.y, arena.w, arena.h);
+
+            // Player Logic
+            if(isMobile) { player.vx += joyPos.x * 0.9; player.vy += joyPos.y * 0.9; }
+            else {
+                if(keys['KeyW']) player.vy -= 0.8; if(keys['KeyS']) player.vy += 0.8;
+                if(keys['KeyA']) player.vx -= 0.8; if(keys['KeyD']) player.vx += 0.8;
+            }
+            player.vx *= 0.92; player.vy *= 0.92; player.x += player.vx; player.y += player.vy;
+            player.x = Math.max(arena.x+15, Math.min(arena.x+arena.w-15, player.x));
+            player.y = Math.max(arena.y+15, Math.min(arena.y+arena.h-15, player.y));
+
+            // Draw Player
+            ctx.fillStyle = '#fff';
+            if(player.shield) { ctx.strokeStyle = '#00ff88'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(player.x,player.y,25,0,Math.PI*2); ctx.stroke(); }
+            ctx.beginPath(); ctx.arc(player.x, player.y, 12, 0, Math.PI*2); ctx.fill();
+
+            // Slashes
+            if(frame % 35 === 0) {
+                slashes.push({ x: arena.x + Math.random()*arena.w, y: arena.y + Math.random()*arena.h, hor: Math.random()>0.5, state: 'warn', frames: 45 });
+            }
+
+            // NERFED FUGA
+            if(frame % 500 === 0) fuga = { x: player.x, y: player.y, r: 0, state: 'aim', frames: 85 }; // Longer warn time
+            if(fuga) {
+                fuga.frames--;
+                if(fuga.state === 'aim' && fuga.frames <= 0) { fuga.state = 'boom'; fuga.frames = 45; }
+                else if(fuga.state === 'boom') {
+                    fuga.r += 6; // SLOWER EXPANSION
+                    if(Math.hypot(player.x-fuga.x, player.y-fuga.y) < fuga.r) {
+                        if(player.shield) player.shield = false; else isRunning = false;
+                    }
+                    if(fuga.frames <= 0 || fuga.r > 180) fuga = null; // Capped size
+                }
+                
+                if(fuga && fuga.state === 'aim') {
+                    ctx.strokeStyle = 'rgba(255, 165, 0, 0.5)'; ctx.setLineDash([10, 5]);
+                    ctx.beginPath(); ctx.arc(fuga.x, fuga.y, 80, 0, Math.PI*2); ctx.stroke(); ctx.setLineDash([]);
+                    ctx.fillStyle = 'orange'; ctx.font = '12px Arial'; ctx.fillText("FUGA WARNING", fuga.x - 40, fuga.y - 90);
+                } else if(fuga) {
+                    ctx.fillStyle = 'rgba(255, 69, 0, 0.4)'; ctx.beginPath(); ctx.arc(fuga.x, fuga.y, fuga.r, 0, Math.PI*2); ctx.fill();
+                }
+            }
+
+            // Slash Collision
+            for(let i=slashes.length-1; i>=0; i--) {
+                let s = slashes[i]; s.frames--;
+                if(s.state === 'warn' && s.frames <= 0) { s.state = 'active'; s.frames = 6; }
+                else if(s.state === 'active' && s.frames <= 0) slashes.splice(i, 1);
+                
+                if(s.state === 'active') {
+                    let hit = s.hor ? (Math.abs(player.y - s.y) < 15) : (Math.abs(player.x - s.x) < 15);
+                    if(hit) { if(player.shield) player.shield = false; else isRunning = false; }
+                }
+                ctx.fillStyle = s.state === 'warn' ? 'rgba(255,255,255,0.1)' : 'white';
+                if(s.hor) ctx.fillRect(arena.x, s.y-2, arena.w, 4); else ctx.fillRect(s.x-2, arena.y, 4, arena.h);
+            }
+
+            // Shield Items
+            if(frame % 450 === 0) items.push({x: arena.x + Math.random()*arena.w, y: arena.y + Math.random()*arena.h});
+            items.forEach((it, i) => {
+                ctx.fillStyle = '#00ff88'; ctx.beginPath(); ctx.arc(it.x, it.y, 10, 0, Math.PI*2); ctx.fill();
+                if(Math.hypot(it.x-player.x, it.y-player.y) < 30) { player.shield = true; items.splice(i,1); }
+            });
+
+            frame++; requestAnimationFrame(loop);
+        }
+    </script>
+</body>
+</html>
